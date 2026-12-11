@@ -11,7 +11,7 @@ A custom visualization of 50 Eden Senior Care facilities across IL, IN, MN, OH, 
 | `network_of_healing_wallpaper_1080p.png` | 1920×1080 static. Drop into Zoom backgrounds, desktop wallpaper, etc. |
 | `render_static.js` | Node script that generates both PNGs from `facilities_with_state.json` + the constants in the script. |
 | `facilities_with_state.json` | Clean source data. Each facility has `name`, `lat`, `lng`, `state`. |
-| `regions.html` | Region Planner (added Dec 2026). Separate working tool on the same map: pick a number of regional managers, drag each manager's square to move the borders (every facility goes to the nearest square), or click a facility to assign it directly. Workload data (star rating, census, …) is loaded from a CSV in the browser and kept only in `localStorage` — **never commit facility data or manager addresses; this repo is served publicly on GitHub Pages.** Its facility list is a third inline copy (names + coordinates only). |
+| `regions.html` | Region Planner (added Dec 2026). Separate working tool on the same map: pick a number of regional managers, borders start halfway between manager squares and each border line can be dragged on its own (or drag a square), or click a facility to assign it directly. Workload data (star rating, census, …) is loaded from a CSV in the browser and kept only in `localStorage` — **never commit facility data or manager addresses; this repo is served publicly on GitHub Pages.** Its facility list is a third inline copy (names + coordinates only). |
 | `CLAUDE.md` | This file. |
 
 ## The visual design
