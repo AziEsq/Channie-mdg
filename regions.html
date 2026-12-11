@@ -52,9 +52,14 @@
 
   .group { margin-top: 10px; }
   .group .head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-  .group ul { list-style: none; margin: 4px 0 0 26px; }
-  .group li { padding: 2px 0; cursor: pointer; color: #cfd9e6; }
-  .group li:hover { color: #fff; text-decoration: underline; }
+  .group { border: 1px dashed transparent; border-radius: 6px; padding: 6px; margin-left: -6px; margin-right: -6px; }
+  .group.over { border-color: #f0dab0; background: #0d2842; }
+  .group ul { list-style: none; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; }
+  .group li { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--c); border-left-width: 6px;
+    background: #0d2842; color: #efefef; cursor: grab; font-size: 13px; user-select: none; }
+  .group li:hover { background: #17385c; }
+  .group li.sel { outline: 2px solid #fff; }
+  .group li.dragging { opacity: 0.4; }
   .group li .tag { color: #9cb0c9; font-size: 12px; }
 
   details { margin-top: 22px; }
@@ -351,10 +356,10 @@ function renderSide() {
     ${cols.length ? '' : '<p class="sub" style="margin-top:8px">Load a CSV with a Name column plus any number columns (star rating, census, …) to compare workload here.</p>'}`;
 
   // Facilities grouped by manager
-  document.getElementById('lists').innerHTML = '<h2>Facilities by manager</h2>' + state.managers.map((m, i) => `
-    <div class="group"><div class="head"><span class="swatch" style="background:${COLORS[i]}">${i + 1}</span>${esc(m.name)}</div>
+  document.getElementById('lists').innerHTML = '<h2>Facilities by manager</h2><p class="sub" style="margin:0">Drag a facility onto another manager to reassign it.</p>' + state.managers.map((m, i) => `
+    <div class="group" data-group="${i}" style="--c:${COLORS[i]}"><div class="head"><span class="swatch" style="background:${COLORS[i]}">${i + 1}</span>${esc(m.name)}</div>
     <ul>${facs.filter(x => x.m === i).sort((a, b) => a.name.localeCompare(b.name))
-      .map(x => `<li data-fac="${esc(x.key)}">${esc(x.name)}${x.direct ? ' <span class="tag">· direct</span>' : ''}</li>`).join('')}</ul></div>`).join('');
+      .map(x => `<li draggable="true" data-fac="${esc(x.key)}" class="${x.key === selected ? 'sel' : ''}">${esc(x.name)}${x.direct ? ' <span class="tag">· direct</span>' : ''}</li>`).join('')}</ul></div>`).join('');
 }
 
 function render() { renderMap(); renderSide(); }
@@ -408,6 +413,35 @@ side.addEventListener('click', e => {
     case 'exportcsv': exportCsv(); return;
     default: return;
   }
+  save(); render();
+});
+
+// Drag a facility pill onto another manager's group to assign it directly
+const lists = document.getElementById('lists');
+let dragKey = null;
+lists.addEventListener('dragstart', e => {
+  const li = e.target.closest('li[data-fac]');
+  if (!li) return;
+  dragKey = li.dataset.fac; li.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragKey);
+});
+lists.addEventListener('dragend', () => { dragKey = null; renderSide(); });
+lists.addEventListener('dragover', e => {
+  const g = e.target.closest('.group');
+  if (!g || !dragKey) return;
+  e.preventDefault();
+  lists.querySelectorAll('.group.over').forEach(x => x !== g && x.classList.remove('over'));
+  g.classList.add('over');
+});
+lists.addEventListener('drop', e => {
+  const g = e.target.closest('.group');
+  if (!g || !dragKey) return;
+  e.preventDefault();
+  const f = facs.find(x => x.key === dragKey), to = +g.dataset.group;
+  // Dropping a facility back where its border already puts it clears the direct assignment
+  delete state.overrides[f.key]; assign();
+  if (f.m !== to) state.overrides[f.key] = to;
+  selected = f.key; dragKey = null;
   save(); render();
 });
 
