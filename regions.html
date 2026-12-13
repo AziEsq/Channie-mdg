@@ -13,8 +13,10 @@
   #stage { width: 100%; height: 100%; display: block; cursor: grab; }
   #hint { position: absolute; left: 16px; bottom: 12px; color: #9cb0c9; font-size: 12px; pointer-events: none; }
 
-  #side { width: min(460px, 45vw); flex: none; height: 100%; overflow-y: auto; padding: 20px;
-    background: #0a1f38; border-left: 1px solid #2a5689; }
+  #resizer { flex: none; width: 7px; cursor: col-resize; background: #2a5689; opacity: 0.5; touch-action: none; }
+  #resizer:hover, #resizer.active { opacity: 1; background: #d4b885; }
+  #side { width: 460px; max-width: calc(100vw - 200px); min-width: 300px; flex: none; height: 100%; overflow-y: auto; padding: 20px;
+    background: #0a1f38; }
   h1 { font-family: Georgia, serif; font-style: italic; font-weight: normal; font-size: 26px; color: #d4b885; }
   h2 { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: #9cb0c9;
     font-weight: 600; margin: 22px 0 8px; }
@@ -52,7 +54,8 @@
 
   .group { margin-top: 10px; }
   .group .head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-  .group { border: 1px dashed transparent; border-radius: 6px; padding: 6px; margin-left: -6px; margin-right: -6px; }
+  .group { border: 1px dashed transparent; border-radius: 6px; padding: 6px; margin-top: 0; }
+  .groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 4px 10px; align-items: start; margin-top: 8px; }
   .group.over { border-color: #f0dab0; background: #0d2842; }
   .group ul { list-style: none; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; }
   .group li { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--c); border-left-width: 6px;
@@ -96,6 +99,7 @@
   <div id="hint">Scroll to zoom · drag the map to pan · drag a border line to move it · double-click a line to put it back halfway</div>
 </div>
 
+<div id="resizer" role="separator" aria-orientation="vertical" title="Drag to resize the panel"></div>
 <aside id="side">
   <h1>Region Planner</h1>
   <p class="sub">Each numbered square is a regional manager. Borders start halfway between
@@ -172,7 +176,7 @@ const BASE = [
 const TARGET_NAMES = new Set(["Illinois","Indiana","Minnesota","Ohio","Pennsylvania","Wisconsin"]);
 const W = 1920, H = 1080;
 // Manager colors: validated for color-blind separation on the navy surface. Each dot also carries its manager's number.
-const COLORS = ['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'];
+const COLORS = ['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263','#c46ad0','#8f9a2e'];
 const KEY = 'eden-region-plan-v1';
 
 const norm = s => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
@@ -403,10 +407,10 @@ function renderSide() {
     ${cols.length ? '' : '<p class="sub" style="margin-top:8px">Load a CSV with a Name column plus any number columns (star rating, census, …) to compare workload here.</p>'}`;
 
   // Facilities grouped by manager
-  document.getElementById('lists').innerHTML = '<h2>Facilities by manager</h2><p class="sub" style="margin:0">Drag a facility onto another manager to reassign it.</p>' + state.managers.map((m, i) => `
+  document.getElementById('lists').innerHTML = '<h2>Facilities by manager</h2><p class="sub" style="margin:0">Drag a facility onto another manager to reassign it. Widen this panel for more columns.</p><div class="groups">' + state.managers.map((m, i) => `
     <div class="group" data-group="${i}" style="--c:${COLORS[i]}"><div class="head"><span class="swatch" style="background:${COLORS[i]}">${i + 1}</span>${esc(m.name)}</div>
     <ul>${facs.filter(x => x.m === i).sort((a, b) => a.name.localeCompare(b.name))
-      .map(x => `<li draggable="true" data-fac="${esc(x.key)}" class="${x.key === selected ? 'sel' : ''}">${esc(x.name)}${x.direct ? ' <span class="tag">· direct</span>' : ''}</li>`).join('')}</ul></div>`).join('');
+      .map(x => `<li draggable="true" data-fac="${esc(x.key)}" class="${x.key === selected ? 'sel' : ''}">${esc(x.name)}${x.direct ? ' <span class="tag">· direct</span>' : ''}</li>`).join('')}</ul></div>`).join('') + '</div>';
 }
 
 function render() { renderMap(); renderSide(); }
@@ -473,6 +477,13 @@ lists.addEventListener('dragstart', e => {
   dragKey = li.dataset.fac; li.classList.add('dragging');
   e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragKey);
 });
+// Scroll the panel when a dragged pill is held near its top or bottom edge
+side.addEventListener('dragover', e => {
+  if (!dragKey) return;
+  const r = side.getBoundingClientRect();
+  if (e.clientY < r.top + 80) side.scrollTop -= 20;
+  else if (e.clientY > r.bottom - 80) side.scrollTop += 20;
+});
 lists.addEventListener('dragend', () => { dragKey = null; renderSide(); });
 lists.addEventListener('dragover', e => {
   const g = e.target.closest('.group');
@@ -491,6 +502,22 @@ lists.addEventListener('drop', e => {
   if (f.m !== to) state.overrides[f.key] = to;
   selected = f.key; dragKey = null;
   save(); render();
+});
+
+// Drag the divider to make the panel wider or narrower (remembered on this computer)
+const resizer = document.getElementById('resizer'), WKEY = 'eden-region-panel-width';
+if (+localStorage.getItem(WKEY)) side.style.width = +localStorage.getItem(WKEY) + 'px';
+let resizing = false;
+resizer.addEventListener('pointerdown', e => { resizing = true; resizer.classList.add('active'); e.preventDefault(); });
+window.addEventListener('pointermove', e => {
+  if (!resizing) return;
+  side.style.width = Math.max(300, innerWidth - e.clientX - 4) + 'px';
+  if (projection) renderMap();
+});
+window.addEventListener('pointerup', () => {
+  if (!resizing) return;
+  resizing = false; resizer.classList.remove('active');
+  localStorage.setItem(WKEY, side.getBoundingClientRect().width);
 });
 
 function download(name, text, type) {
