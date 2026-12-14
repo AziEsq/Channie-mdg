@@ -144,7 +144,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
 <script>
-// Names and locations only. Keep in sync with facilities_with_state.json.
+// Names and locations only. The first 50 match facilities_with_state.json (the gift map).
 const BASE = [
   ["Bella Vista",44.023028,-88.52255],["Cannon Rivers Senior Living",44.506892,-92.906087],
   ["Charleston House AL",43.445704,-88.85467],["Charleston House MC",43.44671,-88.854191],
@@ -170,7 +170,11 @@ const BASE = [
   ["Natures Point",45.548926,-94.128136],["Omro Care Center",44.035094,-88.75136],
   ["Sugar Grove Senior Living",39.689737,-86.421544],["The Heights at Evansville Manor",42.78319,-89.311939],
   ["Whispering Pines",43.857062,-88.837643],["Willow Falls Senior Living",41.553682,-88.120278],
-  ["Wolverton Glen",43.857062,-88.837643],["Woods of Caledonia",42.79547,-87.785484]
+  ["Wolverton Glen",43.857062,-88.837643],["Woods of Caledonia",42.79547,-87.785484],
+  // Added Dec 2026 (planner only; not on the gift map)
+  ["Eden Vista Wickliffe",41.597204,-81.486542],["Eden Vista Strongsville",41.290274,-81.833799],
+  ["Eden Vista Beachwood",41.451069,-81.51906],["Eden Vista Apple Valley",44.736336,-93.222918],
+  ["Eden Vista Litchfield",45.12746,-94.525118],["Eden Vista of Edina",44.889537,-93.321446]
 ].map(([name, lat, lng]) => ({name, lat, lng}));
 
 const TARGET_NAMES = new Set(["Illinois","Indiana","Minnesota","Ohio","Pennsylvania","Wisconsin"]);
