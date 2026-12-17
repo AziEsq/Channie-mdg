@@ -11,6 +11,9 @@
   body { display: flex; overflow: hidden; }
   #mapwrap { flex: 1; min-width: 0; position: relative; }
   #stage { width: 100%; height: 100%; display: block; cursor: grab; }
+  #legend { position: absolute; left: 16px; top: 14px; color: #cfd9e6; font-size: 12px; pointer-events: none;
+    display: flex; gap: 16px; align-items: center; }
+  #legend span { display: inline-flex; align-items: center; gap: 6px; }
   #hint { position: absolute; left: 16px; bottom: 12px; color: #9cb0c9; font-size: 12px; pointer-events: none; }
 
   #resizer { flex: none; width: 7px; cursor: col-resize; background: #2a5689; opacity: 0.5; touch-action: none; }
@@ -96,6 +99,11 @@
       <g id="pins"></g>
     </g>
   </svg>
+  <div id="legend">
+    <span><svg width="16" height="16" viewBox="-12 -12 24 24"><circle r="9" fill="#9cb0c9"/></svg>Assisted living</span>
+    <span><svg width="16" height="16" viewBox="-12 -12 24 24"><path d="M0,-11L11,0L0,11L-11,0Z" fill="#9cb0c9"/></svg>Skilled nursing (SNF)</span>
+    <span><svg width="16" height="16" viewBox="-12 -12 24 24"><circle r="8" fill="#9cb0c9" stroke="#fff" stroke-width="2" stroke-dasharray="3 2.5"/></svg>Type not set</span>
+  </div>
   <div id="hint">Scroll to zoom · drag the map to pan · drag a border line to move it · double-click a line to put it back halfway</div>
 </div>
 
@@ -188,7 +196,20 @@ const norm = s => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = v => { const s = String(v ?? '').replace(/[$,%\s]/g, ''); return s === '' ? NaN : +s; };
 const fmt = v => v.toLocaleString(undefined, {maximumFractionDigits: 1});
-const blank = () => ({managers: [], overrides: {}, columns: [], metrics: {}, added: [], removed: [], shifts: {}, view: 'total'});
+const blank = () => ({managers: [], overrides: {}, columns: [], metrics: {}, added: [], removed: [], shifts: {}, types: {}, view: 'total'});
+
+// Facility type: 'SNF' (skilled nursing), 'AL' (assisted living, incl. memory care) or '?' (not set).
+// Defaults come from the name; a type set in the planner or a loaded CSV (state.types) wins.
+const TYPE_LABEL = {SNF: 'Skilled nursing', AL: 'Assisted living', '?': 'Type not set'};
+function defaultType(name) {
+  if (/^edenbrook|care center/i.test(name)) return 'SNF';
+  if (/vista|senior living| (AL|MC)$/i.test(name)) return 'AL';
+  return '?';
+}
+// Dot outline: diamond for SNF, circle otherwise
+const shape = (type, r) => type === 'SNF'
+  ? `M0,${-r * 1.25}L${r * 1.25},0L0,${r * 1.25}L${-r * 1.25},0Z`
+  : `M${-r},0a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0Z`;
 
 let state = blank();
 try { state = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
@@ -202,7 +223,7 @@ const setStatus = msg => { document.getElementById('status').textContent = msg; 
 function buildFacilities() {
   const removed = new Set(state.removed);
   facs = [...BASE, ...state.added].filter(f => !removed.has(norm(f.name)))
-    .map(f => ({...f, key: norm(f.name), p: projection([f.lng, f.lat])}));
+    .map(f => ({...f, key: norm(f.name), type: state.types[norm(f.name)] || defaultType(f.name), p: projection([f.lng, f.lat])}));
   // Spread facilities that share one address into a small ring so each is clickable
   const groups = d3.group(facs, f => Math.round(f.p[0] * 10) + ',' + Math.round(f.p[1] * 10));
   groups.forEach(g => {
@@ -316,16 +337,17 @@ function renderMap() {
 
   const dot = d3.select('#dots').selectAll('g.dot').data(facs, d => d.key).join(enter => {
     const g = enter.append('g').attr('class', 'dot');
-    g.append('circle').attr('class', 'ring').attr('fill', 'none');
-    g.append('circle').attr('class', 'core').attr('r', 9).attr('stroke', '#061629').attr('stroke-width', 2);
+    g.append('path').attr('class', 'ring').attr('fill', 'none');
+    g.append('path').attr('class', 'core').attr('stroke-width', 2);
     g.append('text').attr('dy', '0.35em').attr('font-size', 10);
     return g;
   });
   dot.attr('transform', d => `translate(${d.p}) scale(${s})`);
-  dot.select('.core').attr('fill', d => COLORS[d.m]);
+  dot.select('.core').attr('fill', d => COLORS[d.m]).attr('d', d => shape(d.type, 9))
+    .attr('stroke', d => d.type === '?' ? '#ffffff' : '#061629').attr('stroke-dasharray', d => d.type === '?' ? '3 2.5' : null);
   dot.select('text').text(d => d.m + 1);
   // Ring: white = selected, cream = assigned directly (overrides the border)
-  dot.select('.ring').attr('r', d => d.key === selected ? 15 : 12.5)
+  dot.select('.ring').attr('d', d => shape(d.type, d.key === selected ? 15 : 12.5))
     .attr('stroke', d => d.key === selected ? '#ffffff' : d.direct ? '#f0dab0' : 'none')
     .attr('stroke-width', d => d.key === selected ? 3 : 2);
   dot.on('click', (e, d) => { e.stopPropagation(); selected = d.key; render(); })
@@ -356,7 +378,7 @@ function renderMap() {
 
 function tipHtml(f) {
   const m = state.managers[f.m], row = state.metrics[f.key] || {};
-  return `<strong>${esc(f.name)}</strong><div class="who">${f.m + 1} · ${esc(m.name)}${f.direct ? ' (assigned directly)' : ''}</div>` +
+  return `<strong>${esc(f.name)}</strong><div class="who">${f.m + 1} · ${esc(m.name)}${f.direct ? ' (assigned directly)' : ''}</div><div class="who">${TYPE_LABEL[f.type]}</div>` +
     state.columns.filter(c => row[c] != null && row[c] !== '').slice(0, 8)
       .map(c => `<div>${esc(c)}: ${esc(row[c])}</div>`).join('');
 }
@@ -381,6 +403,9 @@ function renderSide() {
         <option value="">By border</option>
         ${state.managers.map((m, i) => `<option value="${i}" ${f.direct && f.m === i ? 'selected' : ''}>${i + 1} · ${esc(m.name)}</option>`).join('')}
       </select><button id="removefac">Remove facility</button></div>
+      <div class="row"><label for="typesel">Type</label><select id="typesel">
+        ${Object.keys(TYPE_LABEL).map(k => `<option value="${k}" ${f.type === k ? 'selected' : ''}>${TYPE_LABEL[k]}</option>`).join('')}
+      </select></div>
       <dl>${state.columns.map(c => `<dt>${esc(c)}</dt><dd>${esc(row[c] ?? '—')}</dd>`).join('')}</dl>
       ${state.columns.length ? '' : '<p class="sub">No data loaded for this facility yet.</p>'}</div>`;
   }
@@ -390,7 +415,7 @@ function renderSide() {
   const cols = numericCols(), avg = state.view === 'avg';
   const rows = state.managers.map((m, i) => {
     const mine = facs.filter(x => x.m === i);
-    return {m, i, count: mine.length, vals: cols.map(c => {
+    return {m, i, count: mine.length, snf: mine.filter(x => x.type === 'SNF').length, al: mine.filter(x => x.type === 'AL').length, vals: cols.map(c => {
       const v = mine.map(x => num((state.metrics[x.key] || {})[c])).filter(x => !isNaN(x));
       return v.length ? (avg ? d3.mean(v) : d3.sum(v)) : null;
     })};
@@ -403,11 +428,11 @@ function renderSide() {
     ${cols.length ? `<div class="row seg" style="gap:0;margin:0 0 8px">
       <button data-view="total" class="${avg ? '' : 'on'}">Totals</button>
       <button data-view="avg" class="${avg ? 'on' : ''}">Averages per facility</button></div>` : ''}
-    <div class="tablewrap"><table><thead><tr><th>Manager</th><th>Facilities</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+    <div class="tablewrap"><table><thead><tr><th>Manager</th><th>Facilities</th><th>SNF</th><th>AL</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(r => `<tr>
       <td><div class="mname"><span class="swatch" style="background:${COLORS[r.i]}">${r.i + 1}</span>
         <input data-mgr="${r.i}" value="${esc(r.m.name)}" aria-label="Manager ${r.i + 1} name"></div></td>
-      ${cell(r.count, maxCount, COLORS[r.i])}${r.vals.map((v, j) => cell(v, maxes[j], COLORS[r.i])).join('')}</tr>`).join('')}
+      ${cell(r.count, maxCount, COLORS[r.i])}<td>${r.snf}</td><td>${r.al}</td>${r.vals.map((v, j) => cell(v, maxes[j], COLORS[r.i])).join('')}</tr>`).join('')}
     </tbody></table></div>
     ${cols.length ? '' : '<p class="sub" style="margin-top:8px">Load a CSV with a Name column plus any number columns (star rating, census, …) to compare workload here.</p>'}`;
 
@@ -415,7 +440,7 @@ function renderSide() {
   document.getElementById('lists').innerHTML = '<h2>Facilities by manager</h2><p class="sub" style="margin:0">Drag a facility onto another manager to reassign it. Widen this panel for more columns.</p><div class="groups">' + state.managers.map((m, i) => `
     <div class="group" data-group="${i}" style="--c:${COLORS[i]}"><div class="head"><span class="swatch" style="background:${COLORS[i]}">${i + 1}</span>${esc(m.name)}</div>
     <ul>${facs.filter(x => x.m === i).sort((a, b) => a.name.localeCompare(b.name))
-      .map(x => `<li draggable="true" data-fac="${esc(x.key)}" class="${x.key === selected ? 'sel' : ''}">${esc(x.name)}${x.direct ? ' <span class="tag">· direct</span>' : ''}</li>`).join('')}</ul></div>`).join('') + '</div>';
+      .map(x => `<li draggable="true" data-fac="${esc(x.key)}" class="${x.key === selected ? 'sel' : ''}">${esc(x.name)}${x.type === '?' ? '' : ` <span class="tag">${x.type}</span>`}${x.direct ? ' <span class="tag">· direct</span>' : ''}</li>`).join('')}</ul></div>`).join('') + '</div>';
 }
 
 function render() { renderMap(); renderSide(); }
@@ -425,6 +450,7 @@ const side = document.getElementById('side');
 side.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.mgr != null) { state.managers[+t.dataset.mgr].name = t.value.trim() || 'Manager ' + (+t.dataset.mgr + 1); }
+  else if (t.id === 'typesel') { state.types[selected] = t.value; buildFacilities(); }
   else if (t.id === 'assignsel') {
     if (t.value === '') delete state.overrides[selected]; else state.overrides[selected] = +t.value;
   } else return;
@@ -535,7 +561,7 @@ function exportCsv() {
   assign();
   const rows = facs.map(f => Object.assign({
     Name: f.name, 'Manager #': f.m + 1, Manager: state.managers[f.m].name,
-    Assigned: f.direct ? 'directly' : 'by border', Latitude: f.lat, Longitude: f.lng
+    Type: f.type === '?' ? '' : f.type, Assigned: f.direct ? 'directly' : 'by border', Latitude: f.lat, Longitude: f.lng
   }, Object.fromEntries(state.columns.map(c => [c, (state.metrics[f.key] || {})[c] ?? '']))));
   download('region-assignments.csv', d3.csvFormat(rows), 'text/csv');
 }
@@ -546,6 +572,7 @@ document.getElementById('csvfile').addEventListener('change', async e => {
   const rows = d3.csvParse((await file.text()).replace(/^﻿/, ''));
   const cols = rows.columns || [];
   const nameCol = cols.find(c => /^(facility\s*)?name$/i.test(c.trim())) || cols[0];
+  const typeCol = cols.find(c => /^(facility\s*)?type$/i.test(c.trim()));
   const latCol = cols.find(c => /lat/i.test(c)), lngCol = cols.find(c => /lon|lng/i.test(c));
   if (!nameCol) { setStatus('That file has no columns to read.'); return; }
   state.columns = cols.filter(c => c !== nameCol && c !== latCol && c !== lngCol && c.trim() !== '');
@@ -561,6 +588,8 @@ document.getElementById('csvfile').addEventListener('change', async e => {
       if (isNaN(lat) || isNaN(lng)) { unknown.push(name); return; }
       state.added.push({name, lat, lng}); known.add(key); added++;
     }
+    if (typeCol && /snf|skilled|nursing/i.test(r[typeCol])) state.types[key] = 'SNF';
+    else if (typeCol && /\bal\b|assisted|memory|\bmc\b/i.test(r[typeCol])) state.types[key] = 'AL';
     state.metrics[key] = Object.fromEntries(state.columns.map(c => [c, r[c]]));
   });
   buildFacilities();
