@@ -201,7 +201,13 @@ const blank = () => ({managers: [], overrides: {}, columns: [], metrics: {}, add
 // Facility type: 'SNF' (skilled nursing), 'AL' (assisted living, incl. memory care) or '?' (not set).
 // Defaults come from the name; a type set in the planner or a loaded CSV (state.types) wins.
 const TYPE_LABEL = {SNF: 'Skilled nursing', AL: 'Assisted living', '?': 'Type not set'};
+// Facilities whose names don't say which they are (confirmed Dec 2026)
+const NAMED_SNF = new Set(['evansville manor', 'fair oaks lodge', 'friendly village', 'whispering pines']);
+const NAMED_AL = new Set(['lakeshore manor', 'maple ridge', 'mission creek', 'natures point',
+  'the heights at evansville manor', 'wolverton glen', 'woods of caledonia']);
 function defaultType(name) {
+  if (NAMED_SNF.has(norm(name))) return 'SNF';
+  if (NAMED_AL.has(norm(name))) return 'AL';
   if (/^edenbrook|care center/i.test(name)) return 'SNF';
   if (/vista|senior living| (AL|MC)$/i.test(name)) return 'AL';
   return '?';
