@@ -25,7 +25,7 @@
     font-weight: 600; margin: 22px 0 8px; }
   .sub { color: #9cb0c9; margin-top: 6px; line-height: 1.4; }
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-  button, select, input { font: inherit; color: #efefef; background: #0d2842;
+  button, select, input, textarea { font: inherit; color: #efefef; background: #0d2842;
     border: 1px solid #2a5689; border-radius: 4px; padding: 5px 10px; }
   button { cursor: pointer; }
   button:hover { background: #17385c; }
@@ -70,7 +70,7 @@
 
   details { margin-top: 22px; }
   summary { cursor: pointer; color: #9cb0c9; }
-  details input { width: 100%; margin-top: 6px; }
+  details input, details textarea { width: 100%; margin-top: 6px; }
   .privacy { color: #9cb0c9; font-size: 12px; margin-top: 22px; line-height: 1.4; }
 
   #tooltip { position: fixed; background: rgba(6, 22, 41, 0.96); border: 1px solid #2a5689; color: #efefef;
@@ -79,10 +79,10 @@
   #tooltip .who { color: #9cb0c9; }
 
   .dot { cursor: pointer; }
-  .dot text, .pin text { pointer-events: none; font-weight: 700; fill: #fff; text-anchor: middle; }
+  .dot text, .pin text, .home text { pointer-events: none; font-weight: 700; fill: #fff; text-anchor: middle; }
   .pin { cursor: move; }
   .border .hit { cursor: move; stroke: transparent; stroke-width: 16px; }
-  .pin .label { font-weight: 600; fill: #f0dab0; paint-order: stroke; stroke: #061629; stroke-width: 3px; }
+  .pin .label, .home .label { font-weight: 600; fill: #f0dab0; paint-order: stroke; stroke: #061629; stroke-width: 3px; }
 </style>
 </head>
 <body>
@@ -96,6 +96,7 @@
       <g id="regions" clip-path="url(#land)"></g>
       <g id="borders" clip-path="url(#land)"></g>
       <g id="dots"></g>
+      <g id="homes"></g>
       <g id="pins"></g>
     </g>
   </svg>
@@ -103,6 +104,7 @@
     <span><svg width="16" height="16" viewBox="-12 -12 24 24"><circle r="9" fill="#9cb0c9"/></svg>Assisted living</span>
     <span><svg width="16" height="16" viewBox="-12 -12 24 24"><path d="M0,-11L11,0L0,11L-11,0Z" fill="#9cb0c9"/></svg>Skilled nursing (SNF)</span>
     <span><svg width="16" height="16" viewBox="-12 -12 24 24"><circle r="8" fill="#9cb0c9" stroke="#fff" stroke-width="2" stroke-dasharray="3 2.5"/></svg>Type not set</span>
+    <span><svg width="16" height="16" viewBox="-12 -12 24 24"><path d="M0,-11L11,-1L8,-1L8,10L-8,10L-8,-1L-11,-1Z" fill="#9cb0c9"/></svg>Manager home (ZIP area)</span>
   </div>
   <div id="hint">Scroll to zoom · drag the map to pan · drag a border line to move it · double-click a line to put it back halfway</div>
 </div>
@@ -144,8 +146,17 @@
     <div class="row"><button id="addbtn">Add</button><button id="restore" hidden></button></div>
   </details>
 
-  <p class="privacy">Data you load, and the plan you build, are kept only in this browser on this computer.
-    Nothing is uploaded. A saved plan file contains the loaded data, so share it with care.</p>
+  <details>
+    <summary>Set managers from a list</summary>
+    <p class="sub">One manager per line: a name, then a home ZIP code. Each gets a home icon at the middle of that ZIP area, and their square starts there, so borders begin halfway between homes.</p>
+    <textarea id="mgrlist" rows="6" placeholder="Name 12345"></textarea>
+    <div class="row"><button id="mgrapply">Apply list</button>
+      <button id="tohomes" title="Move each manager's numbered square onto their home icon">Move squares to homes</button></div>
+  </details>
+
+  <p class="privacy">Data you load, manager names and homes, and the plan you build are kept only in this browser on this computer.
+    The one thing sent out is a home ZIP code, on its own with no name, to a public ZIP lookup service to find where it is.
+    A saved plan file contains everything you entered, so share it with care.</p>
 </aside>
 <div id="tooltip"></div>
 
@@ -255,7 +266,7 @@ function seed(k) {
   }
   state.managers = centers.map((c, i) => {
     const [lng, lat] = projection.invert(c);
-    return {name: (state.managers[i] && state.managers[i].name) || 'Manager ' + (i + 1), lng, lat};
+    return {name: (state.managers[i] && state.managers[i].name) || 'Manager ' + (i + 1), lng, lat, home: state.managers[i] && state.managers[i].home};
   });
 }
 function farthest(centers) {
@@ -364,6 +375,21 @@ function renderMap() {
     })
     .on('mouseleave', () => tooltip.classList.remove('visible'));
 
+  // Manager homes: a house icon at the middle of the home ZIP area
+  const home = d3.select('#homes').selectAll('g.home').data(state.managers.map((m, i) => ({m, i})).filter(d => d.m.home)).join(enter => {
+    const g = enter.append('g').attr('class', 'home');
+    g.append('path').attr('d', 'M0,-11L11,-1L8,-1L8,10L-8,10L-8,-1L-11,-1Z').attr('stroke', '#ffffff').attr('stroke-width', 1.5);
+    g.append('text').attr('class', 'label').attr('y', 24).attr('font-size', 12);
+    g.append('title');
+    return g;
+  });
+  // When a manager's square sits on their home, lift the house above the square so both show
+  home.each(d => { d.hp = projection([d.m.home.lng, d.m.home.lat]); d.near = Math.hypot(d.hp[0] - pins[d.i][0], d.hp[1] - pins[d.i][1]) / s < 24; });
+  home.attr('transform', d => `translate(${d.hp}) scale(${s})` + (d.near ? ' translate(0,-25)' : ''));
+  home.select('path').attr('fill', d => COLORS[d.i]);
+  home.select('text').text(d => d.near ? '' : d.m.name);
+  home.select('title').text(d => `${d.m.name}: home in the ${d.m.home.zip} ZIP area (${d.m.home.place})`);
+
   const pin = d3.select('#pins').selectAll('g.pin').data(state.managers).join(enter => {
     const g = enter.append('g').attr('class', 'pin');
     g.append('rect').attr('x', -12).attr('y', -12).attr('width', 24).attr('height', 24).attr('rx', 4)
@@ -437,7 +463,8 @@ function renderSide() {
     <div class="tablewrap"><table><thead><tr><th>Manager</th><th>Facilities</th><th>SNF</th><th>AL</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(r => `<tr>
       <td><div class="mname"><span class="swatch" style="background:${COLORS[r.i]}">${r.i + 1}</span>
-        <input data-mgr="${r.i}" value="${esc(r.m.name)}" aria-label="Manager ${r.i + 1} name"></div></td>
+        <input data-mgr="${r.i}" value="${esc(r.m.name)}" aria-label="Manager ${r.i + 1} name">
+        <input data-zip="${r.i}" value="${r.m.home ? esc(r.m.home.zip) : ''}" placeholder="Home ZIP" inputmode="numeric" maxlength="5" style="width:78px" aria-label="Manager ${r.i + 1} home ZIP"></div></td>
       ${cell(r.count, maxCount, COLORS[r.i])}<td>${r.snf}</td><td>${r.al}</td>${r.vals.map((v, j) => cell(v, maxes[j], COLORS[r.i])).join('')}</tr>`).join('')}
     </tbody></table></div>
     ${cols.length ? '' : '<p class="sub" style="margin-top:8px">Load a CSV with a Name column plus any number columns (star rating, census, …) to compare workload here.</p>'}`;
@@ -455,6 +482,7 @@ function render() { renderMap(); renderSide(); }
 const side = document.getElementById('side');
 side.addEventListener('change', e => {
   const t = e.target;
+  if (t.dataset.zip != null) { setHome(+t.dataset.zip, t.value.trim()); return; }
   if (t.dataset.mgr != null) { state.managers[+t.dataset.mgr].name = t.value.trim() || 'Manager ' + (+t.dataset.mgr + 1); }
   else if (t.id === 'typesel') { state.types[selected] = t.value; buildFacilities(); }
   else if (t.id === 'assignsel') {
@@ -486,6 +514,11 @@ side.addEventListener('click', e => {
       if (BASE.some(f => norm(f.name) === selected)) state.removed.push(selected);
       delete state.overrides[selected]; selected = null; buildFacilities(); break;
     case 'restore': state.removed = []; buildFacilities(); break;
+    case 'mgrapply': applyManagerList(); return;
+    case 'tohomes':
+      if (!state.managers.some(m => m.home)) { setStatus('No manager has a home ZIP yet.'); return; }
+      state.managers.forEach(m => { if (m.home) { m.lng = m.home.lng; m.lat = m.home.lat; } });
+      break;
     case 'addbtn': {
       const name = document.getElementById('addname').value.trim();
       const lat = num(document.getElementById('addlat').value), lng = num(document.getElementById('addlng').value);
@@ -556,6 +589,42 @@ window.addEventListener('pointerup', () => {
   resizing = false; resizer.classList.remove('active');
   localStorage.setItem(WKEY, side.getBoundingClientRect().width);
 });
+
+// Manager homes. Only the ZIP code is sent to the lookup service, never a name.
+async function lookupZip(zip) {
+  const r = await fetch('https://api.zippopotam.us/us/' + zip);
+  if (!r.ok) throw new Error('not found');
+  const p = (await r.json()).places[0];
+  return {zip, lat: +p.latitude, lng: +p.longitude, place: p['place name'] + ', ' + p['state abbreviation']};
+}
+async function setHome(i, zip) {
+  const m = state.managers[i];
+  if (zip === '') delete m.home;
+  else if (!/^\d{5}$/.test(zip)) { setStatus('A home ZIP code is five digits.'); renderSide(); return; }
+  else try { m.home = await lookupZip(zip); setStatus(`${m.name}: home set to the ${zip} area (${m.home.place}).`); }
+    catch (e) { setStatus(`Could not find ZIP code ${zip}.`); renderSide(); return; }
+  save(); render();
+}
+async function applyManagerList() {
+  const lines = document.getElementById('mgrlist').value.split('\n').map(l => l.trim()).filter(Boolean);
+  const parsed = lines.map(l => l.match(/^(.*?)[\s,:-]*(\d{5})$/)), bad = lines.filter((l, k) => !parsed[k] || !parsed[k][1].trim());
+  const people = parsed.filter(m => m && m[1].trim()).map(m => ({name: m[1].trim(), zip: m[2]})).slice(0, COLORS.length);
+  if (!people.length) { setStatus('Enter one manager per line: a name, then a five-digit ZIP code.'); return; }
+  const homes = await Promise.all(people.map(p => lookupZip(p.zip).catch(() => null)));
+  people.forEach((p, i) => {
+    const h = homes[i];
+    if (state.managers[i]) { state.managers[i].name = p.name; if (h) Object.assign(state.managers[i], {home: h, lng: h.lng, lat: h.lat}); }
+    else {
+      const [lng, lat] = h ? [h.lng, h.lat] : projection.invert(farthest(state.managers.map(m => projection([m.lng, m.lat]))));
+      state.managers.push(Object.assign({name: p.name, lng, lat}, h && {home: h}));
+    }
+  });
+  state.shifts = {};   // squares moved to homes, so borders start halfway again
+  const missing = people.filter((p, i) => !homes[i]).map(p => p.zip);
+  setStatus(`Set ${people.length} managers from the list` + (missing.length ? `. Could not find ZIP: ${missing.join(', ')}` : '') +
+    (bad.length ? `. Skipped: ${bad.join('; ')}` : '') + '.');
+  save(); render();
+}
 
 function download(name, text, type) {
   const a = document.createElement('a');
