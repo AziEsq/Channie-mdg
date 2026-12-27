@@ -6,7 +6,7 @@ A custom visualization of 50 Eden Senior Care facilities across IL, IN, MN, OH, 
 
 | File | Purpose |
 |---|---|
-| `network_of_healing.html` | Animated, full-window. Open in a browser, F11 for fullscreen, Space to play. The source for the cinematic video (screen-record this). Pulls d3/topojson/us-atlas from CDN — needs internet on first load. |
+| `index.html` | Animated, full-window. Open in a browser, F11 for fullscreen, Space to play. The source for the cinematic video (screen-record this). Pulls d3/topojson/us-atlas from CDN — needs internet on first load. |
 | `network_of_healing_print_8k.png` | 7680×4320 static. Print master. At 300dpi this is ~25.6"×14.4"; can scale up to ~36"×20" before noticeable softness. |
 | `network_of_healing_wallpaper_1080p.png` | 1920×1080 static. Drop into Zoom backgrounds, desktop wallpaper, etc. |
 | `render_static.js` | Node script that generates both PNGs from `facilities_with_state.json` + the constants in the script. |
